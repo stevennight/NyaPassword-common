@@ -251,7 +251,7 @@
               <span class="grow">启动时可直接用生物识别解锁（{quick.label}）<span class="faint small">（关闭后，每次启动后第一次解锁需要主密码）</span></span></label>
           {/if}
         {:else if desk}
-          <div class="row"><span class="grow faint small">这台电脑没有可用的 Windows Hello / 生物识别</span></div>
+          <div class="row"><span class="grow faint small">这台电脑没有可用的 {quick.label || '系统生物识别'}</span></div>
         {/if}
         {#if desk && quick.pin_supported}
           <div class="row">
