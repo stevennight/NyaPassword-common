@@ -250,7 +250,7 @@
           {@const multi = isMultilineField(f)}
           {@const isSec = secretKinds.includes(f.kind)}
           {@const curUiKind = uiKindOf(f)}
-          <div class="frow">
+          <div class="frow field-row" class:multi-row={multi}>
             <input id="lbl-{f.id}" class="flabel" bind:value={f.label} oninput={mark} placeholder="字段名" />
             <div class="fval">
               {#if f.kind === 'address'}
@@ -270,9 +270,11 @@
                   ondragleave={() => { if (dragOverField === f.id) dragOverField = null; }}
                   ondrop={(e) => onFieldFileDrop(f, e)}
                 >
-                  <span class="mono">••••••••••••</span>
-                  <span class="faint small grow">（{countLines(val)} 行 · {bytes(utf8ByteLength(val))}，已隐藏）</span>
-                  <button type="button" class="btn ghost sm" onclick={() => openSecretEditor(f.id)}>展开编辑</button>
+                  <div class="mask-info">
+                    <span class="mono mask-dots">••••••••••••</span>
+                    <span class="faint small">{countLines(val)} 行 · {bytes(utf8ByteLength(val))}，已隐藏</span>
+                  </div>
+                  <button type="button" class="btn ghost sm mask-btn" onclick={() => openSecretEditor(f.id)}>展开编辑</button>
                 </div>
               {:else if multi}
                 <textarea
@@ -422,9 +424,9 @@
 {/if}
 
 <style>
-  .ed { padding: 18px 24px 40px; max-width: 900px; }
-  .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; position: sticky; top: 0; background: var(--bg); padding: 6px 0; z-index: 2; }
-  .title { flex: 1; font-size: 19px; font-weight: 600; border: 1px solid transparent; border-radius: 8px; padding: 6px 8px; background: transparent; outline: none; min-width: 0; }
+  .ed { padding: 18px 24px 40px; max-width: 900px; container-type: inline-size; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; position: sticky; top: 0; background: var(--bg); padding: 6px 0; z-index: 2; }
+  .title { flex: 1; font-size: 19px; font-weight: 600; border: 1px solid transparent; border-radius: 8px; padding: 6px 8px; background: transparent; outline: none; min-width: 140px; }
   .title:focus { border-color: var(--accent); background: var(--surface); }
   .gate-title { margin: 0; font-size: 19px; word-break: break-word; }
   .fav { display: flex; gap: 4px; align-items: center; font-size: 13px; color: var(--text-2); }
@@ -434,13 +436,20 @@
   .sec-name:focus { border-color: var(--accent); outline: none; }
   .frow { display: flex; gap: 8px; align-items: flex-start; padding: 8px 12px; border-bottom: 1px solid var(--border); }
   .frow:last-child { border-bottom: 0; }
-  .flabel { width: 140px; flex: none; border: 1px solid transparent; background: transparent; color: var(--text-2); font-size: 13px; padding: 8px 4px; outline: none; }
+  .flabel { width: 140px; flex: none; border: 1px solid transparent; background: transparent; color: var(--text-2); font-size: 13px; padding: 8px 4px; outline: none; min-width: 0; }
   .flabel:focus { border-color: var(--accent); border-radius: 6px; }
   .fval { flex: 1; min-width: 0; }
-  .ftools { display: flex; gap: 2px; align-items: center; }
+  .ftools { display: flex; gap: 2px; align-items: center; flex: none; }
+  .frow.multi-row { flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+  .frow.multi-row .flabel { flex: 1 1 120px; width: auto; padding: 4px; }
+  .frow.multi-row .ftools { flex-wrap: wrap; }
+  .frow.multi-row .fval { flex: 0 0 100%; width: 100%; order: 3; }
   .kind { border: 1px solid var(--border); background: var(--surface-2); border-radius: 6px; font-size: 12px; padding: 4px; max-width: 120px; }
   .addr { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .secret-mask { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--border); background: var(--surface-2); border-radius: 8px; min-height: 38px; }
+  .secret-mask { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 6px 10px; border: 1px solid var(--border); background: var(--surface-2); border-radius: 8px; min-height: 38px; overflow: hidden; }
+  .mask-info { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; flex: 1 1 160px; min-width: 0; }
+  .mask-dots { white-space: nowrap; }
+  .mask-btn { flex: none; margin-left: auto; }
   .secret-ta { font-size: 12.5px; line-height: 1.55; min-height: 100px; }
   .drop-on { border-color: var(--accent) !important; background: var(--sel) !important; }
   .file-btn { cursor: pointer; }
@@ -453,5 +462,12 @@
   .pad { padding: 8px 12px; display: flex; gap: 12px; align-items: center; }
   .chk { display: flex; gap: 6px; align-items: center; }
   .col { flex-direction: column; align-items: stretch; gap: 6px; }
-  @media (max-width: 760px) { .frow { flex-wrap: wrap; } .flabel { width: 100%; } .addr { grid-template-columns: 1fr 1fr; } }
+  @container (max-width: 640px) {
+    .frow.field-row { flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+    .frow.field-row .flabel { flex: 1 1 120px; width: auto; padding: 4px; }
+    .frow.field-row .ftools { flex-wrap: wrap; }
+    .frow.field-row .fval { flex: 0 0 100%; width: 100%; order: 3; }
+    .addr { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 760px) { .ed { padding: 14px 16px 36px; } }
 </style>

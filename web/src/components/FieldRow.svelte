@@ -125,19 +125,22 @@
 
 <style>
   .field { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 9px 14px; border-bottom: 1px solid var(--border); align-items: center; }
-  .field.multi-field { align-items: start; }
+  .field.multi-field { align-items: center; gap: 4px 10px; }
+  .field.multi-field .lab { grid-row: 1; grid-column: 1; }
+  .field.multi-field .tools { grid-row: 1; grid-column: 2; }
+  .field.multi-field .val { grid-row: 2; grid-column: 1 / -1; }
   .field:last-child { border-bottom: 0; }
   .field:hover { background: var(--surface-2); }
-  .lab { font-size: 12px; color: var(--text-2); grid-column: 1; }
+  .lab { font-size: 12px; color: var(--text-2); grid-column: 1; min-width: 0; overflow-wrap: anywhere; }
   .val { grid-column: 1; word-break: break-all; min-height: 20px; min-width: 0; }
   .pre-box {
-    margin-top: 4px; padding: 8px 10px; border-radius: 8px;
+    margin-top: 2px; padding: 8px 10px; border-radius: 8px;
     border: 1px solid var(--border); background: var(--surface-2);
     max-height: 260px; overflow: auto;
     white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere;
     line-height: 1.55; font-size: 12.5px;
   }
-  .tools { grid-row: 1 / 3; grid-column: 2; display: flex; gap: 2px; opacity: .3; transition: opacity .15s; }
+  .tools { grid-row: 1 / 3; grid-column: 2; display: flex; gap: 2px; flex-wrap: wrap; justify-content: flex-end; opacity: .3; transition: opacity .15s; }
   .field:hover .tools, .field:focus-within .tools { opacity: 1; }
   .t { border: 0; background: transparent; border-radius: 6px; padding: 4px 7px; color: var(--text-2); font-size: 12.5px; white-space: nowrap; }
   .t:hover { background: var(--surface-3); color: var(--accent); }
