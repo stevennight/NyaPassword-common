@@ -3,6 +3,20 @@
   import { vault } from '$lib/vault.svelte';
   import { confirm, toast } from '$lib/ui.svelte';
   import { bytes } from '$lib/i18n';
+  import {
+    FIELD_KINDS,
+    MAX_INLINE_TEXT_FILE_BYTES,
+    applyUiKind,
+    countLines,
+    decodeTextFile,
+    fieldSpecFromUiKind,
+    hasMultipleLines,
+    isMultilineField,
+    shouldAdoptFileNameAsLabel,
+    spliceText,
+    uiKindOf,
+    utf8ByteLength,
+  } from '$lib/field-helpers';
   import type { Field, ItemContent } from '$lib/types';
   import { desktopApi } from '$lib/desktop';
   import Generator from './Generator.svelte';
@@ -18,14 +32,11 @@
   let showAdd = $state(false);
   let dirty = $state(false);
   let reveal = $state<Record<string, boolean>>({});
+  let dragOverField = $state<string | null>(null);
   /** The saved item asks for verification ("使用前需要验证"); editing shows its secrets. */
   let savedReprompt = $state(false);
   const locked = $derived(!!itemId && vault.gated({ vault_id: vaultId, item_id: itemId, reprompt: savedReprompt }));
 
-  const KINDS: [string, string][] = [
-    ['text', '文本'], ['concealed', '密文'], ['multiline', '多行文本'], ['pin', '数字密码（PIN）'], ['totp', '一次性密码（TOTP）'],
-    ['email', '邮箱'], ['phone', '电话'], ['url', '网址'], ['date', '日期'], ['month_year', '年月'], ['number', '数字'], ['boolean', '是 / 否'],
-  ];
   const MATCHES: [string, string][] = [['domain', '域名'], ['host', '主机'], ['starts_with', '前缀'], ['exact', '完全一致'], ['regex', '正则'], ['never', '从不填写']];
 
   onMount(async () => {
@@ -59,9 +70,72 @@
     const f: Field = preset ? { ...structuredClone($state.snapshot(preset)), id: vault.bridge.newShortId('f') } : { id: vault.bridge.newShortId('f'), label, kind, value: '' };
     if (multiline) f.multiline = true;
     c.fields.push(f);
+    if (isMultilineField(f) && secretKinds.includes(f.kind)) reveal[f.id] = true;
     showAdd = false;
     mark();
     setTimeout(() => document.getElementById(`lbl-${f.id}`)?.focus(), 0);
+  }
+
+  function addFieldByUiKind(uiKind: string, label: string) {
+    const spec = fieldSpecFromUiKind(uiKind, label);
+    addField(spec.kind, spec.label, spec.multiline);
+  }
+
+  function openSecretEditor(id: string) {
+    reveal[id] = true;
+    setTimeout(() => document.getElementById(`val-${id}`)?.focus(), 0);
+  }
+
+  function handleSingleLinePaste(f: Field, e: ClipboardEvent) {
+    if (f.kind !== 'concealed' || f.multiline) return;
+    const pasted = e.clipboardData?.getData('text');
+    if (!pasted || !hasMultipleLines(pasted)) return;
+    e.preventDefault();
+    const el = e.currentTarget as HTMLInputElement;
+    f.multiline = true;
+    f.value = spliceText(fieldValue(f), pasted, el.selectionStart, el.selectionEnd);
+    reveal[f.id] = true;
+    mark();
+    toast('检测到多行内容，已切换为多行密文');
+    setTimeout(() => document.getElementById(`val-${f.id}`)?.focus(), 0);
+  }
+
+  async function importFileIntoField(f: Field, file: File) {
+    if (file.size > MAX_INLINE_TEXT_FILE_BYTES) {
+      return toast('文件超过 256 KB，建议作为附件添加', 'error');
+    }
+    try {
+      const data = new Uint8Array(await file.arrayBuffer());
+      const decoded = decodeTextFile(data);
+      if (!decoded.ok) {
+        return toast(decoded.reason === 'too_large' ? '文件超过 256 KB，建议作为附件添加' : '这是二进制文件，请作为附件添加', 'error');
+      }
+      if (fieldValue(f).trim() !== '') {
+        if (!(await confirm('替换字段内容？', `将用“${file.name}”的内容替换当前字段内容。`, '替换'))) return;
+      }
+      f.value = decoded.text;
+      if (shouldAdoptFileNameAsLabel(f.label)) f.label = file.name;
+      mark();
+      toast(`已导入 ${file.name}（${countLines(decoded.text)} 行 · ${bytes(data.byteLength)}）`);
+    } catch (err) {
+      vault.fail(err);
+    }
+  }
+
+  async function onFieldFilePick(f: Field, e: Event) {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    await importFileIntoField(f, file);
+  }
+
+  async function onFieldFileDrop(f: Field, e: DragEvent) {
+    e.preventDefault();
+    dragOverField = null;
+    const file = e.dataTransfer?.files?.[0];
+    if (!file) return;
+    await importFileIntoField(f, file);
   }
 
   function addSection() {
@@ -172,6 +246,10 @@
           </div>
         {/if}
         {#each c.fields.filter((f) => (f.section ?? '') === sec.id) as f (f.id)}
+          {@const val = fieldValue(f)}
+          {@const multi = isMultilineField(f)}
+          {@const isSec = secretKinds.includes(f.kind)}
+          {@const curUiKind = uiKindOf(f)}
           <div class="frow">
             <input id="lbl-{f.id}" class="flabel" bind:value={f.label} oninput={mark} placeholder="字段名" />
             <div class="fval">
@@ -182,29 +260,65 @@
                     <input class="input" placeholder={l} value={a[k] ?? ''} oninput={(e) => { f.value = { ...a, [k]: (e.target as HTMLInputElement).value }; mark(); }} />
                   {/each}
                 </div>
-              {:else if f.multiline || f.kind === 'multiline'}
-                <textarea class="textarea" class:mono={secretKinds.includes(f.kind)} class:masked={secretKinds.includes(f.kind) && !reveal[f.id]} rows="4"
-                  value={fieldValue(f)} oninput={(e) => { f.value = (e.target as HTMLTextAreaElement).value; mark(); }}></textarea>
+              {:else if multi && isSec && !reveal[f.id] && val !== ''}
+                <div
+                  class="secret-mask"
+                  class:drop-on={dragOverField === f.id}
+                  role="region"
+                  aria-label={f.label || '多行密文'}
+                  ondragover={(e) => { e.preventDefault(); dragOverField = f.id; }}
+                  ondragleave={() => { if (dragOverField === f.id) dragOverField = null; }}
+                  ondrop={(e) => onFieldFileDrop(f, e)}
+                >
+                  <span class="mono">••••••••••••</span>
+                  <span class="faint small grow">（{countLines(val)} 行 · {bytes(utf8ByteLength(val))}，已隐藏）</span>
+                  <button type="button" class="btn ghost sm" onclick={() => openSecretEditor(f.id)}>展开编辑</button>
+                </div>
+              {:else if multi}
+                <textarea
+                  id="val-{f.id}"
+                  class="textarea"
+                  class:mono={isSec || f.purpose === 'ssh-public-key'}
+                  class:secret-ta={isSec}
+                  class:drop-on={dragOverField === f.id}
+                  rows={Math.min(12, Math.max(4, countLines(val) + 1))}
+                  placeholder={isSec ? '粘贴多行密文，或拖入密钥文本文件（≤ 256 KB）' : ''}
+                  spellcheck={isSec ? false : undefined}
+                  value={val}
+                  oninput={(e) => { if (isSec) reveal[f.id] = true; f.value = (e.target as HTMLTextAreaElement).value; mark(); }}
+                  ondragover={(e) => { e.preventDefault(); dragOverField = f.id; }}
+                  ondragleave={() => { if (dragOverField === f.id) dragOverField = null; }}
+                  ondrop={(e) => onFieldFileDrop(f, e)}
+                ></textarea>
               {:else if f.kind === 'boolean'}
                 <label><input type="checkbox" checked={f.value === 'true'} onchange={(e) => { f.value = (e.target as HTMLInputElement).checked ? 'true' : 'false'; mark(); }} /> 是</label>
               {:else}
-                <input class="input" class:mono={secretKinds.includes(f.kind) || f.kind === 'totp'}
-                  type={secretKinds.includes(f.kind) && !reveal[f.id] ? 'password' : f.kind === 'date' ? 'date' : f.kind === 'month_year' ? 'month' : f.kind === 'email' ? 'email' : 'text'}
+                <input class="input" class:mono={isSec || f.kind === 'totp'}
+                  type={isSec && !reveal[f.id] ? 'password' : f.kind === 'date' ? 'date' : f.kind === 'month_year' ? 'month' : f.kind === 'email' ? 'email' : 'text'}
                   inputmode={f.kind === 'pin' || f.kind === 'number' ? 'numeric' : undefined}
-                  placeholder={f.kind === 'totp' ? 'otpauth://… 或密钥' : ''} value={fieldValue(f)} autocomplete="off"
+                  placeholder={f.kind === 'totp' ? 'otpauth://… 或密钥' : ''} value={val} autocomplete="off"
+                  onpaste={(e) => handleSingleLinePaste(f, e)}
                   oninput={(e) => { f.value = (e.target as HTMLInputElement).value; mark(); }} />
               {/if}
             </div>
             <div class="ftools">
-              {#if secretKinds.includes(f.kind)}
-                <button class="btn ghost sm" title="显示" onclick={() => (reveal[f.id] = !reveal[f.id])}>{reveal[f.id] ? '🙈' : '👁'}</button>
-                <button class="btn ghost sm" title="生成" onclick={() => (genFor = f.id)}>⚿</button>
+              {#if isSec}
+                {#if !multi || val !== ''}
+                  <button type="button" class="btn ghost sm" title={reveal[f.id] ? '隐藏' : multi ? '展开编辑' : '显示'} onclick={() => { if (multi && !reveal[f.id]) openSecretEditor(f.id); else reveal[f.id] = !reveal[f.id]; }}>{reveal[f.id] ? '🙈' : '👁'}</button>
+                {/if}
+                {#if multi}
+                  <label class="btn ghost sm file-btn" title="从文件导入文本（≤ 256 KB）">📄<input type="file" hidden onchange={(e) => onFieldFilePick(f, e)} /></label>
+                {:else}
+                  <button type="button" class="btn ghost sm" title="生成" onclick={() => (genFor = f.id)}>⚿</button>
+                {/if}
+              {:else if multi}
+                <label class="btn ghost sm file-btn" title="从文件导入文本（≤ 256 KB）">📄<input type="file" hidden onchange={(e) => onFieldFilePick(f, e)} /></label>
               {:else if f.purpose === 'username'}
-                <button class="btn ghost sm" title="生成用户名" onclick={() => (genFor = f.id)}>⚿</button>
+                <button type="button" class="btn ghost sm" title="生成用户名" onclick={() => (genFor = f.id)}>⚿</button>
               {/if}
-              <select class="kind" value={f.kind} onchange={(e) => { f.kind = (e.target as HTMLSelectElement).value; mark(); }} title="字段类型">
-                {#each KINDS as [k, l] (k)}<option value={k}>{l}</option>{/each}
-                {#if !KINDS.some(([k]) => k === f.kind)}<option value={f.kind}>{f.kind}</option>{/if}
+              <select class="kind" value={curUiKind} onchange={(e) => { applyUiKind(f, (e.target as HTMLSelectElement).value); if (isMultilineField(f) && secretKinds.includes(f.kind) && fieldValue(f) === '') reveal[f.id] = true; mark(); }} title="字段类型">
+                {#each FIELD_KINDS as [k, l] (k)}<option value={k}>{l}</option>{/each}
+                {#if !FIELD_KINDS.some(([k]) => k === curUiKind)}<option value={curUiKind}>{curUiKind}</option>{/if}
               </select>
               {#if c.sections?.length}
                 <select class="kind" value={f.section ?? ''} onchange={(e) => { const v = (e.target as HTMLSelectElement).value; if (v) f.section = v; else delete f.section; mark(); }} title="分区">
@@ -212,7 +326,7 @@
                   {#each c.sections as s (s.id)}<option value={s.id}>{s.label}</option>{/each}
                 </select>
               {/if}
-              <button class="btn ghost sm" title="删除字段" onclick={() => { c!.fields = c!.fields.filter((x) => x.id !== f.id); mark(); }}>✕</button>
+              <button type="button" class="btn ghost sm" title="删除字段" onclick={() => { c!.fields = c!.fields.filter((x) => x.id !== f.id); mark(); }}>✕</button>
             </div>
           </div>
         {/each}
@@ -224,10 +338,9 @@
         <button class="btn" onclick={() => (showAdd = !showAdd)}>＋ 添加字段</button>
         {#if showAdd}
           <div class="menu">
-            {#each KINDS as [k, l] (k)}<button onclick={() => addField(k, l)}>{l}</button>{/each}
-            <button onclick={() => addField('concealed', '多行密文', true)}>多行密文（恢复码、私钥）</button>
+            {#each FIELD_KINDS as [k, l] (k)}<button type="button" onclick={() => addFieldByUiKind(k, l)}>{l}</button>{/each}
             <hr />
-            {#each vault.bridge.fieldPresets() as p (p.id)}<button onclick={() => addField(p.kind, p.label, p.multiline, p)}>{p.label}</button>{/each}
+            {#each vault.bridge.fieldPresets() as p (p.id)}<button type="button" onclick={() => addField(p.kind, p.label, p.multiline, p)}>{p.label}</button>{/each}
           </div>
         {/if}
       </div>
@@ -327,7 +440,10 @@
   .ftools { display: flex; gap: 2px; align-items: center; }
   .kind { border: 1px solid var(--border); background: var(--surface-2); border-radius: 6px; font-size: 12px; padding: 4px; max-width: 120px; }
   .addr { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .masked { -webkit-text-security: disc; }
+  .secret-mask { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--border); background: var(--surface-2); border-radius: 8px; min-height: 38px; }
+  .secret-ta { font-size: 12.5px; line-height: 1.55; min-height: 100px; }
+  .drop-on { border-color: var(--accent) !important; background: var(--sel) !important; }
+  .file-btn { cursor: pointer; }
   .adds { margin: 4px 0 14px; }
   .addwrap { position: relative; }
   .menu { position: absolute; top: 100%; left: 0; margin-top: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 6px; z-index: 5; min-width: 220px; display: flex; flex-direction: column; }

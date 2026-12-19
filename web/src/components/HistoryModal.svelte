@@ -3,6 +3,7 @@
   import { vault } from '$lib/vault.svelte';
   import { confirm, toast } from '$lib/ui.svelte';
   import { dateTime } from '$lib/i18n';
+  import { countLines } from '$lib/field-helpers';
   import type { ItemContent, RevisionInfo } from '$lib/types';
   import Modal from './Modal.svelte';
 
@@ -72,8 +73,21 @@
   {#if current.history?.length}
     <h4>密码历史 <button class="btn ghost sm" onclick={() => (showPw = !showPw)}>{showPw ? '隐藏' : '显示'}</button></h4>
     {#each [...current.history].reverse() as h (h.id)}
-      <div class="rev"><span class="grow mono">{showPw ? String(h.value) : '••••••••'}</span><span class="faint small">{h.label || h.field} · 用到 {dateTime(h.until)}</span>
-        <button class="btn sm" onclick={async () => { await vault.bridge.copy(String(h.value), true); toast('已复制，90 秒后清除'); }}>复制</button></div>
+      {@const raw = String(h.value ?? '')}
+      {@const multi = /[\r\n]/.test(raw)}
+      <div class="rev" class:multi-rev={multi && showPw}>
+        <div class="grow minw">
+          {#if !showPw}
+            <span class="mono">••••••••</span>{#if multi}<span class="faint small">（{countLines(raw)} 行）</span>{/if}
+          {:else if multi}
+            <div class="mono pre-sm">{raw}</div>
+          {:else}
+            <span class="mono break">{raw}</span>
+          {/if}
+          <div class="faint small">{h.label || h.field} · 用到 {dateTime(h.until)}</div>
+        </div>
+        <button class="btn sm" onclick={async () => { await vault.bridge.copy(raw, true); toast('已复制，90 秒后清除'); }}>复制</button>
+      </div>
     {/each}
   {/if}
 
@@ -82,7 +96,19 @@
     <div class="card prev">
       <div><b>{open.content.title}</b></div>
       {#each open.content.fields.filter((f) => f.value) as f (f.id)}
-        <div class="small"><span class="faint">{f.label}：</span><span class="mono">{['concealed', 'pin'].includes(f.kind) && !showPw ? '••••••' : typeof f.value === 'string' ? f.value : JSON.stringify(f.value)}</span></div>
+        {@const val = typeof f.value === 'string' ? f.value : JSON.stringify(f.value)}
+        {@const hidden = ['concealed', 'pin'].includes(f.kind) && !showPw}
+        {@const multi = f.multiline || f.kind === 'multiline' || /[\r\n]/.test(val)}
+        <div class="small">
+          <span class="faint">{f.label}：</span>
+          {#if hidden}
+            <span class="mono">••••••</span>{#if multi}<span class="faint">（{countLines(val)} 行）</span>{/if}
+          {:else if multi}
+            <div class="mono pre-sm">{val}</div>
+          {:else}
+            <span class="mono break">{val}</span>
+          {/if}
+        </div>
       {/each}
       {#if open.content.notes}<div class="small faint" style="white-space:pre-wrap">{open.content.notes}</div>{/if}
       {#if diff(open.content, current).length}<div class="small" style="margin-top:6px">与当前不同：{diff(open.content, current).join('、')}</div>{/if}
@@ -92,6 +118,10 @@
 
 <style>
   .rev { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .rev.multi-rev { align-items: flex-start; }
+  .minw { min-width: 0; }
+  .break { word-break: break-all; }
+  .pre-sm { margin: 4px 0; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-2); max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
   h4 { margin: 16px 0 4px; font-size: 13px; }
   .prev { padding: 10px 12px; }
 </style>
