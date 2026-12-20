@@ -10,7 +10,7 @@
   import { errorCode, errorMessage } from '$lib/bridge';
   import { dateTime, errorText, relativeTime } from '$lib/i18n';
   import { confirm, toast } from '$lib/ui.svelte';
-  import { DEFAULT_SHORTCUT, desktopApi, type DesktopInfo, type DesktopSettings, type UpdateCheck } from '$lib/desktop';
+  import { DEFAULT_SHORTCUT, desktopApi, type DesktopInfo, type DesktopSettings, type UpdateChannel, type UpdateCheck } from '$lib/desktop';
 
   let { section }: { section: DesktopSection } = $props();
 
@@ -129,6 +129,18 @@
     }
   }
 
+  async function setUpdateChannel(channel: UpdateChannel) {
+    if (!s || channel === s.update_channel) return;
+    try {
+      s = await api.setUpdateChannel(channel);
+      update = null;
+      await check();
+    } catch (e) {
+      toast(msg(e), 'error', 5000);
+      s = await api.settings();
+    }
+  }
+
   async function install() {
     if (!update?.latest) return;
     if (!(await confirm(`安装 ${update.latest}？`, '会下载安装包、校验签名和 SHA-256，然后关闭 NyaPassword 并静默安装，完成后自动重新打开。', '安装'))) return;
@@ -154,7 +166,21 @@
     <section class="card">
       <h3>更新</h3>
       <div class="row"><span class="grow">当前版本 {info.version}</span>
-        <button class="btn" onclick={check} disabled={checking}>{checking ? '检查中…' : '检查更新'}</button></div>
+        <button class="btn" onclick={check} disabled={checking || installing}>{checking ? '检查中…' : '检查更新'}</button></div>
+      <div class="row">
+        <span class="grow">更新通道<span class="faint small">（{s.update_channel === 'beta' ? '包含测试版和稳定版' : '仅接收稳定版'}）</span></span>
+        <select
+          class="select"
+          style="width:auto"
+          aria-label="更新通道"
+          value={s.update_channel}
+          disabled={checking || installing}
+          onchange={(e) => setUpdateChannel((e.target as HTMLSelectElement).value as UpdateChannel)}
+        >
+          <option value="stable">稳定版</option>
+          <option value="beta">Beta 版</option>
+        </select>
+      </div>
       <label class="row"><span class="grow">每天自动检查新版本</span>
         <input type="checkbox" bind:checked={s.check_updates} onchange={save} /></label>
       {#if update?.latest}

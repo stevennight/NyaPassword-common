@@ -106,6 +106,7 @@ export async function createBridge(): Promise<Bridge> {
     info: () => call<DesktopInfo>('desktop_info'),
     settings: () => call<DesktopSettings>('desktop_settings'),
     setSettings: (exp, checkUpdates) => call<DesktopSettings>('set_desktop_settings', { export: exp, checkUpdates }),
+    setUpdateChannel: (channel) => call<DesktopSettings>('set_update_channel', { channel }),
     setAutostart: (enabled) => call('set_autostart', { enabled }),
     pickFolder: () => call<string | null>('pick_export_folder'),
     exportNow: (password) => call('export_now', { password }),

@@ -73,11 +73,15 @@ export interface BrowserBridgeSettings {
   error: string;
 }
 
+export type UpdateChannel = 'stable' | 'beta';
+
 export interface DesktopSettings {
   export: ExportSettings;
   exporting: boolean;
   autostart: boolean;
   check_updates: boolean;
+  /** Effective update channel (persisted choice, or smart default from app version). */
+  update_channel: UpdateChannel;
   /** Lock when the system locks the session, logs off or sleeps. */
   lock_on_session_lock: boolean;
   ssh_agent: SshAgentStatus;
@@ -93,12 +97,14 @@ export interface UpdateCheck {
   url: string;
   can_install: boolean;
   reason: string;
+  channel?: UpdateChannel;
 }
 
 export interface DesktopApi {
   info(): Promise<DesktopInfo>;
   settings(): Promise<DesktopSettings>;
   setSettings(exp: ExportSettingsInput, checkUpdates: boolean): Promise<DesktopSettings>;
+  setUpdateChannel(channel: UpdateChannel): Promise<DesktopSettings>;
   setAutostart(enabled: boolean): Promise<void>;
   pickFolder(): Promise<string | null>;
   /** Runs the offline export now (needs the master password; it is not kept). */
