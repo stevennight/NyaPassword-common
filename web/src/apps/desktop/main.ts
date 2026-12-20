@@ -8,6 +8,7 @@ import '$lib/theme.css';
 import { installDesktopWebview } from '$lib/desktop-webview';
 import QuickAccess from '$components/desktop/QuickAccess.svelte';
 import Prompt from '$components/desktop/Prompt.svelte';
+import UpdateHud from '$components/desktop/UpdateHud.svelte';
 
 try {
   const t = localStorage.getItem('npw.theme');
@@ -19,6 +20,10 @@ try {
 installDesktopWebview();
 
 const target = document.getElementById('app')!;
-const app = location.hash.startsWith('#prompt') ? mount(Prompt, { target }) : mount(QuickAccess, { target });
+const app = location.hash.startsWith('#update-hud')
+  ? mount(UpdateHud, { target })
+  : location.hash.startsWith('#prompt')
+    ? mount(Prompt, { target })
+    : mount(QuickAccess, { target });
 
 export default app;
